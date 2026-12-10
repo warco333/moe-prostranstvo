@@ -40,7 +40,7 @@ jobs:
           $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
           $vswhere = Join-Path $pf86 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products '*' -property installationPath
-          $crt = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'x64\Microsoft.VC143.CRT' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $crt = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory | Where-Object { $_.Name -match '^[0-9]+[.]' } | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'x64\Microsoft.VC143.CRT' } | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (!$crt) { throw 'Microsoft x64 C++ runtime not found' }
           Copy-Item "$crt\*.dll" $bundle
           $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
