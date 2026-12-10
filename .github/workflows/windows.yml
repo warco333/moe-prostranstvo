@@ -16,9 +16,10 @@ jobs:
           Invoke-WebRequest 'https://github.com/warco333/moe-prostranstvo/releases/download/v1.1.0-beta/Moe_Prostranstvo_1.1.0_Public_Source.zip' -OutFile $src
           if ((Get-FileHash $src).Hash -ne '57a574d99d427716725dc9299af106046a1a8ce46015d27803f4c12242d7a092') { throw 'Source digest mismatch' }
           Expand-Archive $src -DestinationPath 'src'
-          git -c core.longpaths=true clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git "$env:RUNNER_TEMPlutter"
+          $flutter = Join-Path $env:RUNNER_TEMP 'flutter'
+          git -c core.longpaths=true clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git $flutter
           if ($LASTEXITCODE) { throw 'Flutter checkout failed' }
-          "$env:RUNNER_TEMPlutterin" | Add-Content $env:GITHUB_PATH
+          (Join-Path $flutter 'bin') | Add-Content $env:GITHUB_PATH
       - name: Build native Windows app
         working-directory: src
         shell: pwsh
@@ -35,23 +36,24 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $bundle = (Resolve-Path 'src/build/windows/x64/runner/Release').Path
-          $app = Join-Path $bundle 'sapphire_notes.exe'
-          if (!(Test-Path $app) -or !(Test-Path "$bundlelutter_windows.dll") -or !(Test-Path "$bundledatalutter_assets")) { throw 'Incomplete release bundle' }
-          $vswhere = "${env:ProgramFiles(x86)}Microsoft Visual StudioInstallerswhere.exe"
+          if (!(Test-Path "$bundle\sapphire_notes.exe") -or !(Test-Path "$bundle\flutter_windows.dll") -or !(Test-Path "$bundle\data\flutter_assets")) { throw 'Incomplete release bundle' }
+          $pf86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $vswhere = Join-Path $pf86 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products '*' -property installationPath
-          $crt = Get-ChildItem (Join-Path $vs 'VCRedistMSVC') -Directory | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'x64Microsoft.VC143.CRT' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $crt = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory | Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'x64\Microsoft.VC143.CRT' } | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (!$crt) { throw 'Microsoft x64 C++ runtime not found' }
-          Copy-Item "$crt*.dll" $bundle
+          Copy-Item "$crt\*.dll" $bundle
           $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-          $iscc = if ($cmd) { $cmd.Source } else { "${env:ProgramFiles(x86)}Inno Setup 6ISCC.exe" }
+          $iscc = if ($cmd) { $cmd.Source } else { Join-Path $pf86 'Inno Setup 6\ISCC.exe' }
           if (!(Test-Path $iscc)) { throw 'Inno Setup not found' }
           $out = New-Item 'win-out' -ItemType Directory -Force
+          $iss = Join-Path $env:RUNNER_TEMP 'app.iss'
           @'
           [Setup]
           AppId=MoeProstranstvo-Desktop-x64
           AppName=Моё пространство
           AppVersion=1.1.0
-          DefaultDirName={localappdata}ProgramsMoeProstranstvo
+          DefaultDirName={localappdata}\Programs\MoeProstranstvo
           DefaultGroupName=Моё пространство
           PrivilegesRequired=lowest
           ArchitecturesAllowed=x64compatible
@@ -59,17 +61,17 @@ jobs:
           OutputBaseFilename=Moe_Prostranstvo_1.1.0_Windows_x64_Setup
           Compression=lzma2
           SolidCompression=yes
-          UninstallDisplayIcon={app}sapphire_notes.exe
+          UninstallDisplayIcon={app}\sapphire_notes.exe
           [Languages]
-          Name: "russian"; MessagesFile: "compiler:LanguagesRussian.isl"
+          Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
           [Files]
-          Source: "{#Bundle}*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          Source: "{#Bundle}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
           [Icons]
-          Name: "{group}Моё пространство"; Filename: "{app}sapphire_notes.exe"
+          Name: "{group}\Моё пространство"; Filename: "{app}\sapphire_notes.exe"
           [Run]
-          Filename: "{app}sapphire_notes.exe"; Description: "Открыть Моё пространство"; Flags: nowait postinstall skipifsilent
-          '@ | Set-Content -Encoding utf8BOM "$env:RUNNER_TEMPapp.iss"
-          & $iscc "/DBundle=$bundle" "/O$($out.FullName)" "$env:RUNNER_TEMPapp.iss"
+          Filename: "{app}\sapphire_notes.exe"; Description: "Открыть Моё пространство"; Flags: nowait postinstall skipifsilent
+          '@ | Set-Content -Encoding utf8BOM $iss
+          & $iscc "/DBundle=$bundle" "/O$($out.FullName)" $iss
           if ($LASTEXITCODE) { throw 'Installer compile failed' }
           $setup = (Get-ChildItem $out -Filter '*.exe' | Select-Object -First 1).FullName
           $dest = Join-Path $env:RUNNER_TEMP 'sapphire-install-test'
